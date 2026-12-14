@@ -2,7 +2,13 @@ import matplotlib
 matplotlib.use('TkAgg')
 import matplotlib.pyplot as plt
 import numpy as np
+import snappy
 from collections import deque
+
+# color palettes
+neo_purple = ["#f72585","#b5179e","#7209b7","#560bad","#480ca8","#3a0ca3","#3f37c9","#4361ee","#4895ef","#6daaf2"]
+boom_boom = ["#4d86a5","#cf0bf1","#12e2f1","#3e517a","#98da1f","#fc9f5b","#d60b2d","#c3c4e9","#9cc76d","#2dffdf"]
+palette = boom_boom
 
 facet_to_edge = {
     0: 2,  # facet 0 is 12 -> edge 2
@@ -16,16 +22,26 @@ edge_to_facet = {
     0: 2   # edge 0 is 01 -> facet 2
 }
 
+def drawTriangle(vertices, p, color='blue', alpha=0.5):
+    x = vertices.real
+    y = vertices.imag
+    p.fill(x, y, color=color, alpha=alpha)
 
-class Shaped_Cusp:
-    def __init__(self):
+class ShapedCusp:
+    def __init__(self, iso_sig, boundary_component, cusp_embedding):
+        # cusp_embedding is a map from the cusp triangulation to the 3D triangulation (e.g. v.buildLinkInclusion())
         self.tris = []
+        M = snappy.Manifold(iso_sig)
+        cusp_shape = M.cusp_translations()[boundary_component]
+        self.meridian = cusp_shape[0]
+        self.longitude = cusp_shape[1]
+        self.cusp_embedding = cusp_embedding
     def __str__(self):
         return_str = 'Shaped Cusp with ' + str(len(self.tris)) + ' triangles\n'
         for tri in self.tris:
             return_str += str(tri) + '\n'
         return return_str
-    def cycle(self):
+    def cycle(self): # Cycle the indices of the triangles
         for tri in self.tris:
             tri.index = (tri.index - 1) % len(self.tris)
         firstTri = self.tris[0]
@@ -55,15 +71,13 @@ class Shaped_Cusp:
             return verts[2], verts[0]
         elif edge == 2:
             return verts[1], verts[2]
-    def draw_fund_dom(self):
-
+    def draw_fundamental_domain(self, layers=0): # we should make this the primary drawing function i think
         if len(self.tris) == 0:
             raise ValueError('No triangles to draw')
          # Check all Tri's have shapes
         for tri in self.tris:
             if tri.shape == 0:
                 raise ValueError('All triangles must have a shape before drawing')
-
             
         fig, ax = plt.subplots()
         verts = np.full((len(self.tris), 3), np.nan, dtype=np.complex128)
@@ -84,10 +98,15 @@ class Shaped_Cusp:
                                 verts[other_index][:] = self.compute_Verts(self.tris[other_index], otherEdge, v1, v0)
                                 computed[other_index] = 1
         for i in range(len(self.tris)):
-            theseVerts = verts[i]
-            x = theseVerts.real
-            y = theseVerts.imag
-            ax.fill(x, y, color='blue', alpha=0.5)
+            triangleColor = palette[self.tris[i].tet]
+            drawTriangle(verts[i], ax, color=triangleColor, alpha=0.7)
+            # draw neighboring fundamental domains
+            drawn = set()
+            for m in range(-layers, layers + 1): # meridian
+                for l in range(-layers, layers + 1): # longitude  
+                    if (m, l) not in drawn:
+                        drawTriangle(verts[i] +  l * self.longitude + m * self.meridian, ax, color=triangleColor, alpha=0.4)
+                        drawn.add((m,l))
         ax.set_aspect('equal')
         plt.show()
     def draw(self, size):
@@ -131,16 +150,6 @@ class Shaped_Cusp:
             plt.show()                             
                               
 
-                    
-            
-
-                    
-
-        
-        
-
-            
-
 
 class triangle: 
     def __init__(self, sc):
@@ -149,6 +158,7 @@ class triangle:
         self.shape = 0
         self.cusp = sc
         self.index = len(sc.tris) 
+        self.tet = sc.cusp_embedding.tetImage(self.index)
     def __str__(self):
         string = str(self.index) + ": "
         if self.adj[0] is None:
