@@ -1,7 +1,6 @@
-import matplotlib 
-matplotlib.use('TkAgg')
 import snappy, regina
 from sage.all import arg, pi, real, imag, I, polygon, point, line, show
+import numpy as np
 
 """
  This file defines the ShapedCusp class, which stores a cusp triangulation along with its shape parameters and 
@@ -117,6 +116,7 @@ def buildDualSpanningTree(root_index, link, cusp_embedding, shapes):
 		searched.append(current_tri.regina_triangle)
 	return tris
 
+
 class ShapedCusp: 
 	def __init__(self, T, boundary_component, shapes, root_index=0):
 		"""
@@ -146,12 +146,19 @@ class ShapedCusp:
 		return s
 
 	def draw(self, layers=0):
-		# fig, ax = plt.subplots()
 		cusp = drawTriangle([0,0,0])
 		for tri in self.triangles:
 			cusp += drawTriangle(tri.vertices, color=PALETTE[tri.tet])
 		return cusp
-
+	def get_vertices(self):
+		return [tri.vertices for tri in self.triangles]
+	def get_vertices_regina_order(self):
+		return [tri.vertices for tri in sorted(self.triangles, key=lambda x: x.index)]
+	def get_boundary_vertex(self):
+		# TO DO 
+		triIndex = -1
+		vertIndex = -1
+		return [triIndex, vertIndex]
 class Triangle:
 	"""
 	This class is structured like a linked tree. Each Triangle object stores its Regina
@@ -172,6 +179,15 @@ class Triangle:
 
 	def add_child(self, child):
 		self.children.append(child)
+	def parent_is_on_edge(self):
+		#Returns the edge (relative to this triangle) on which the parent lies.
+		if self.parent is None:
+			return None
+		for i in range(3):
+			edge = self.regina_triangle.adjacentTriangle(i)
+			if self.parent.regina_triangle == edge:
+				return i
+		return None
 
 
 def draw(iso_sig, boundary_component=0):
@@ -184,3 +200,66 @@ def draw(iso_sig, boundary_component=0):
 	cusp = ShapedCusp(T, boundary_component, shapes)
 	cusp_picture = cusp.draw()
 	cusp_picture.show(axes=False, aspect_ratio=1)
+
+
+def draw_cover(iso_sig, boundary_component=0, width=1, height=1):
+	"""
+	Draws a cover of a cusp triangulation given an isosig.
+	"""
+	M = snappy.Manifold(iso_sig)
+	T = regina.Triangulation3(M)
+	shapes = M.tetrahedra_shapes(part='rect')
+	cusp = ShapedCusp(T, boundary_component, shapes)
+	vertCoords = cusp.get_vertices_regina_order()
+	# max_tri_index, max_vert_index is the index and relative vertex number
+	# of the triangle that has the vertix with largest modulus. 
+	max_tri_index, max_vert_index = max(
+		((i, j) for i, row in enumerate(vertCoords) for j, x in enumerate(row)),
+		key=lambda ij: abs(vertCoords[ij[0]][ij[1]])
+		)
+	max_tri = cusp.triangles[max_tri_index].regina_triangle
+	v = max_tri.vertex(max_vert_index)
+
+	# vert_link is k by 2 array where the ith row is (index, relative vertex)
+	# of triangles with vertex v
+	vert_link = []
+	for emb in v.embeddings():
+		vert_link.append([emb.simplex().index(), emb.vertices()[0]])
+
+	# the complex coordinates of the realizations of v
+	v_realizations = [vertCoords[thisTri][thisVert] for thisTri, thisVert in vert_link]
+
+	# Take the unique realizations of v
+	v_realizations_unique = unique_with_tolerance(v_realizations)
+
+	if len(v_realizations_unique) < 3:
+		raise ValueError('The vertex with largest modulus has less than 3 unique realizations')
+	psuedo_meridian = v_realizations_unique[1] - v_realizations_unique[0]
+	psuedo_longitude = v_realizations_unique[2] - v_realizations_unique[0]
+	vertCoords = np.array(vertCoords)
+
+	#The coordinates to be drawn.
+	draw_coords = []
+	for i in range(height):
+		for j in range(width):
+			for k in range(len(vertCoords)):
+				draw_coords.append(vertCoords[k] + i * psuedo_longitude + j * psuedo_meridian)
+
+	# Now draw the triangles.
+	drawn_cusp = drawTriangle([0,0,0])
+	for i in range(len(draw_coords)):
+		drawn_cusp +=drawTriangle(draw_coords[i], color=PALETTE[cusp.triangles[i % cusp.size].tet])
+
+	drawn_cusp.show(axes=True)
+
+
+def unique_with_tolerance(lst, tol=1e-10):
+	"""
+	Returns a list of unique complex numbers in lst up to a tolerance.
+	"""
+	unique_lst = []
+	for x in lst:
+		if not any(abs(x - y) < tol for y in unique_lst):
+			unique_lst.append(x)
+	return unique_lst
+	
