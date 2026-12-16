@@ -154,11 +154,44 @@ class ShapedCusp:
 		return [tri.vertices for tri in self.triangles]
 	def get_vertices_regina_order(self):
 		return [tri.vertices for tri in sorted(self.triangles, key=lambda x: x.index)]
-	def get_boundary_vertex(self):
-		# TO DO 
-		triIndex = -1
-		vertIndex = -1
-		return [triIndex, vertIndex]
+	def get_boundary_realizations(self):
+		"""
+		RETURNS
+		a triangle and vertex index (in regina's indexing) that is realized at least 3 times. 
+		Also returns the realization of the vertex in the fundamental domain
+		"""
+		for tri in self.triangles:
+			if len(tri.children) <2:
+				for i in range(3):
+					realizations = self.get_realizations(tri, i)
+					if len(realizations)>2:
+						return [tri.index, i, realizations]
+		raise ValueError("No vertex was found with more than 2 realizations")
+	def get_realizations(self, tri, vertIndex):
+		""""
+		TAKES
+		tri is a the regina triangle object
+		vertIndex is an int representing the local vert index
+
+		RETURNS 
+		a list of complex numbers. These are the realization of
+		"""
+		v = tri.regina_triangle.vertex(vertIndex)
+		vertCoords = self.get_vertices_regina_order()
+		
+		vert_link = []
+		for emb in v.embeddings():
+			vert_link.append([emb.simplex().index(), emb.vertices()[0]])
+	
+		# the complex coordinates of the realizations of v
+		v_realizations = [vertCoords[thisTri][thisVert] for thisTri, thisVert in vert_link]
+	
+		# Take the unique realizations of v
+		v_realizations_unique = unique_with_tolerance(v_realizations)
+
+		return v_realizations_unique
+
+
 class Triangle:
 	"""
 	This class is structured like a linked tree. Each Triangle object stores its Regina
@@ -211,31 +244,9 @@ def draw_cover(iso_sig, boundary_component=0, width=1, height=1):
 	shapes = M.tetrahedra_shapes(part='rect')
 	cusp = ShapedCusp(T, boundary_component, shapes)
 	vertCoords = cusp.get_vertices_regina_order()
-	# max_tri_index, max_vert_index is the index and relative vertex number
-	# of the triangle that has the vertix with largest modulus. 
-	max_tri_index, max_vert_index = max(
-		((i, j) for i, row in enumerate(vertCoords) for j, x in enumerate(row)),
-		key=lambda ij: abs(vertCoords[ij[0]][ij[1]])
-		)
-	max_tri = cusp.triangles[max_tri_index].regina_triangle
-	v = max_tri.vertex(max_vert_index)
-
-	# vert_link is k by 2 array where the ith row is (index, relative vertex)
-	# of triangles with vertex v
-	vert_link = []
-	for emb in v.embeddings():
-		vert_link.append([emb.simplex().index(), emb.vertices()[0]])
-
-	# the complex coordinates of the realizations of v
-	v_realizations = [vertCoords[thisTri][thisVert] for thisTri, thisVert in vert_link]
-
-	# Take the unique realizations of v
-	v_realizations_unique = unique_with_tolerance(v_realizations)
-
-	if len(v_realizations_unique) < 3:
-		raise ValueError('The vertex with largest modulus has less than 3 unique realizations')
-	psuedo_meridian = v_realizations_unique[1] - v_realizations_unique[0]
-	psuedo_longitude = v_realizations_unique[2] - v_realizations_unique[0]
+	realizations = cusp.get_boundary_realizations()[2]
+	psuedo_meridian = realizations[1] - realizations[0]
+	psuedo_longitude = realizations[2] - realizations[0]
 	vertCoords = np.array(vertCoords)
 
 	#The coordinates to be drawn.
