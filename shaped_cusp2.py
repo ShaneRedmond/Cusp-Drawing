@@ -190,6 +190,29 @@ class ShapedCusp:
 		v_realizations_unique = unique_with_tolerance(v_realizations)
 
 		return v_realizations_unique
+	def update_vertices(self):
+		root = self.triangles[0]
+		reg_index_of_root = self.cusp_embedding.tetImage(root.index)
+
+		z = shapeAtVertex(root.regina_triangle, 0, self.cusp_embedding, self.shapes[reg_index_of_root])
+		root.vertices = [0,1,z]
+		queue = []
+		for child in root.children:
+			queue.append(child)
+		while len(queue) > 0:
+			thisTri = queue.pop(0)
+			thisTetIndex = thisTri.tet
+			parent = thisTri.parent
+			parent_edge = get_glued_edge(parent.regina_triangle, thisTri.regina_triangle)
+			thisTri.vertices = calculateNewVertices(parent, parent_edge, thisTri.regina_triangle, self.cusp_embedding, self.shapes[thisTetIndex])
+
+			#Add Children
+			for child in thisTri.children:
+				queue.append(child)
+	def set_shapes(self, newShapes):
+		if len(self.shapes) != len(newShapes):
+			raise ValueError("New shape array is of the incorrect dimension")
+		self.shapes = newShapes
 
 
 class Triangle:
@@ -212,15 +235,8 @@ class Triangle:
 
 	def add_child(self, child):
 		self.children.append(child)
-	def parent_is_on_edge(self):
-		#Returns the edge (relative to this triangle) on which the parent lies.
-		if self.parent is None:
-			return None
-		for i in range(3):
-			edge = self.regina_triangle.adjacentTriangle(i)
-			if self.parent.regina_triangle == edge:
-				return i
-		return None
+
+	
 
 
 def draw(iso_sig, boundary_component=0):
@@ -261,9 +277,24 @@ def draw_cover(iso_sig, boundary_component=0, width=1, height=1):
 	for i in range(len(draw_coords)):
 		drawn_cusp +=drawTriangle(draw_coords[i], color=PALETTE[cusp.triangles[i % cusp.size].tet])
 
-	drawn_cusp.show(axes=True)
+	drawn_cusp.show(axes=True, aspect_ratio=1, figsize = 10)
 
 
+
+def get_glued_edge(tri1, tri2):
+	"""
+	tri1 and tri2 - regina triangles
+	Returns the index, relative to tri1, of the edge gluing tr1 and tr2 together. 
+	Throws exception if they are not glued
+	"""
+	index = -1
+	for i in range(3):
+		if tri1.adjacentTriangle(i)== tri2:
+			index = i
+	if index < 0:
+		raise ValueError("These triangles are not glued")
+	else:
+		return index
 def unique_with_tolerance(lst, tol=1e-10):
 	"""
 	Returns a list of unique complex numbers in lst up to a tolerance.
