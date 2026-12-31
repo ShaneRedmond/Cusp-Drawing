@@ -130,15 +130,15 @@ class ShapedCusp:
 			root_index : index of tetrahedron that will be the root of the BFS
 		"""
 		v = T.vertex(boundary_component)
-		link = v.buildLink()
+		self.link = v.buildLink()
 		cusp_embedding = v.buildLinkInclusion()
 
-		self.triangles = buildDualSpanningTree(root_index, link, cusp_embedding, shapes)
+		self.triangles = buildDualSpanningTree(root_index, self.link, cusp_embedding, shapes)
 		self.three_dimensional_triangulation = T
 		self.boundary_component = boundary_component
 		self.shapes = shapes 
 		self.cusp_embedding = cusp_embedding
-		self.size = link.size() # number of triangles in cusp triangulation
+		self.size = self.link.size() # number of triangles in cusp triangulation
 	def __str__(self):
 		s = f'Shaped Cusp with {self.size} triangles:\n'
 		for tri in self.triangles:
@@ -148,7 +148,7 @@ class ShapedCusp:
 	def draw(self, layers=0):
 		cusp = drawTriangle([0,0,0])
 		for tri in self.triangles:
-			cusp += drawTriangle(tri.vertices, color=PALETTE[tri.tet])
+			cusp += drawTriangle(tri.vertices, color=PALETTE[tri.tet % len(PALETTE)])
 		return cusp
 	def get_vertices(self):
 		return [tri.vertices for tri in self.triangles]
@@ -174,7 +174,7 @@ class ShapedCusp:
 		vertIndex is an int representing the local vert index
 
 		RETURNS 
-		a list of complex numbers. These are the realization of
+		a list of complex numbers. These are the realizations of the vertex
 		"""
 		v = tri.regina_triangle.vertex(vertIndex)
 		vertCoords = self.get_vertices_regina_order()
@@ -193,7 +193,6 @@ class ShapedCusp:
 	def update_vertices(self):
 		root = self.triangles[0]
 		reg_index_of_root = self.cusp_embedding.tetImage(root.index)
-
 		z = shapeAtVertex(root.regina_triangle, 0, self.cusp_embedding, self.shapes[reg_index_of_root])
 		root.vertices = [0,1,z]
 		queue = []
@@ -213,6 +212,100 @@ class ShapedCusp:
 		if len(self.shapes) != len(newShapes):
 			raise ValueError("New shape array is of the incorrect dimension")
 		self.shapes = newShapes
+	def cycle(self, depth):
+			"""
+			Used to change the root of the spanning tree. Not every triangle is a valid root. 
+			The face perm must have negative sign. Otherwise, you're viewing the torus
+			from the wrong side and the shape parameters aren't accurate. Shape parameters, by construction,
+			assume you are looking from an external perspective, not from within the manifold. 
+			"""
+			if depth <= 0:
+				raise ValueError("Depth Must be Positive")
+			oldTris = self.triangles
+			newRootsFound = 0
+			guess = 1
+			while  newRootsFound < depth:
+				if guess > len(oldTris)-1:
+					if guess == 1:
+						print("Unable to cycle, only one valid root")
+					else:
+						print("Depth was larger than valid roots, no changes were made")
+					return
+				perm = self.cusp_embedding.facePerm(oldTris[guess].regina_triangle.index())
+				if perm.sign() == -1:
+					newRootsFound +=1
+					if newRootsFound == depth:
+						newroot = guess
+				guess += 1
+			for tri in self.triangles:
+				tri.parent = None
+				tri.children = []
+			oldReg = [tri.regina_triangle for tri in oldTris]
+			newTris = [oldTris[newroot]]
+			queue = [oldTris[newroot]]
+			seen = [oldTris[newroot].regina_triangle]
+			while len(queue)>0:
+				thisTri = queue.pop()
+				for i in range(3):
+					adjRegTri = thisTri.regina_triangle.adjacentTriangle(i)
+					if adjRegTri not in seen and adjRegTri in oldReg:
+						adjTri = oldTris[oldReg.index(adjRegTri)]
+						queue.append(adjTri)
+						seen.append(adjRegTri)
+	
+						thisTri.children.append(adjTri)
+						adjTri.parent = thisTri
+						newTris.append(adjTri)
+			self.triangles = newTris
+	def remove_tri(self,remove):
+		"""
+		Removes the ith triangle from shaped cusp. Regina triangulation is not changed at all.
+		The spanning tree is recalculated. 
+		The index is with respect to this shaped cusp, not the regina index
+		"""
+		if remove == 0:
+			newroot = 1
+		else:
+			newroot = 0
+		for tri in self.triangles:
+			tri.parent = None
+			tri.children = []
+		oldTris = self.triangles
+		oldReg = [tri.regina_triangle for tri in oldTris]
+		newTris = [oldTris[newroot]]
+		queue = [oldTris[newroot]]
+		seen = [oldTris[remove].regina_triangle, oldTris[newroot].regina_triangle]
+		while len(queue)>0:
+			thisTri = queue.pop()
+			for i in range(3):
+				adjRegTri = thisTri.regina_triangle.adjacentTriangle(i)
+				if adjRegTri not in seen and adjRegTri in oldReg:
+					adjTri = oldTris[oldReg.index(adjRegTri)]
+					queue.append(adjTri)
+					seen.append(adjRegTri)
+
+					thisTri.children.append(adjTri)
+					adjTri.parent = thisTri
+					newTris.append(adjTri)
+		if len(oldTris) - len(newTris) !=1:
+			raise ValueError("Something is wrong with removing a tri")
+		self.triangles = newTris
+	def remove_tet(self, tet_index):
+		"""
+		removes all triangles which correspond to the ith tetrahedra. The indexing is with
+		respect to the regina triangulation.
+		"""
+		searchAgain = True
+		while searchAgain:
+			searchAgain = False
+			for tri in self.triangles:
+				if tri.tet == tet_index and searchAgain is False:
+					searchAgain = True
+					self.remove_tri(self.triangles.index(tri))
+
+		
+		
+
 
 
 class Triangle:
